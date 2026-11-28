@@ -4,7 +4,9 @@ import pandas as pd
 from datetime import datetime
 from PIL import Image
 import os
-import numpy as np
+import smtplib
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
 
 # -------------------------------------------------------------------------
 # CONFIGURACIÓN DE PÁGINA Y ESTÉTICA EJECUTIVA
@@ -51,6 +53,71 @@ def validar_acceso_cliente(cedula_val, ultimos_4_val):
         if tel_limpio.endswith(ultimos_4_val):
             return cliente
     return None
+
+def notificar_pago_por_correo(cliente_nombre, cliente_cedula, producto, cuota_num, monto, metodo, url_comprobante):
+    """Envía una alerta inmediata por correo electrónico cuando un cliente reporta un pago."""
+    try:
+        remitente = st.secrets.get("EMAIL_REMITENTE")
+        password = st.secrets.get("EMAIL_PASSWORD")
+        destinatario = st.secrets.get("EMAIL_DESTINO")
+
+        if not remitente or not password or not destinatario:
+            return
+
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = f"💰 Nuevo Pago Reportado: {cliente_nombre} - {f_moneda(monto)}"
+        msg["From"] = f"Portal CJ&D Suministros <{remitente}>"
+        msg["To"] = destinatario
+
+        cuerpo_html = f"""
+        <html>
+          <body style="font-family: Arial, sans-serif; color: #1e293b; line-height: 1.5;">
+            <div style="max-width: 550px; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px;">
+              <h2 style="color: #0284c7; margin-top: 0;">Nuevo Comprobante de Pago Recibido</h2>
+              <p>Un cliente ha reportado una transferencia desde el Portal Web:</p>
+              <table style="width: 100%; border-collapse: collapse; margin: 15px 0;">
+                <tr>
+                  <td style="padding: 8px; border-bottom: 1px solid #f1f5f9;"><strong>Cliente:</strong></td>
+                  <td style="padding: 8px; border-bottom: 1px solid #f1f5f9;">{cliente_nombre} (C.C. {cliente_cedula})</td>
+                </tr>
+                <tr>
+                  <td style="padding: 8px; border-bottom: 1px solid #f1f5f9;"><strong>Producto:</strong></td>
+                  <td style="padding: 8px; border-bottom: 1px solid #f1f5f9;">{producto}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 8px; border-bottom: 1px solid #f1f5f9;"><strong>Cuota Reportada:</strong></td>
+                  <td style="padding: 8px; border-bottom: 1px solid #f1f5f9;">Cuota #{cuota_num}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 8px; border-bottom: 1px solid #f1f5f9;"><strong>Valor Transferido:</strong></td>
+                  <td style="padding: 8px; border-bottom: 1px solid #f1f5f9; color: #16a34a; font-weight: bold;">{f_moneda(monto)}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 8px; border-bottom: 1px solid #f1f5f9;"><strong>Medio de Pago:</strong></td>
+                  <td style="padding: 8px; border-bottom: 1px solid #f1f5f9;">{metodo}</td>
+                </tr>
+              </table>
+              <p style="text-align: center; margin-top: 20px;">
+                <a href="{url_comprobante}" target="_blank" style="background-color: #0284c7; color: #ffffff; padding: 12px 20px; text-decoration: none; border-radius: 6px; font-weight: bold;">
+                  📄 Ver Comprobante Adjunto
+                </a>
+              </p>
+              <p style="font-size: 12px; color: #64748b; margin-top: 20px;">
+                Recuerda aprobar este movimiento en tu sistema administrativo (Módulo: Gestión de Cobranza) para descontarlo del saldo del cliente.
+              </p>
+            </div>
+          </body>
+        </html>
+        """
+
+        msg.attach(MIMEText(cuerpo_html, "html"))
+
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
+            server.login(remitente, password)
+            server.sendmail(remitente, destinatario, msg.as_string())
+    except Exception:
+        # Si el envío de correo falla por red o credenciales, no interrumpe el registro del pago en Supabase
+        pass
 
 # -------------------------------------------------------------------------
 # ENCABEZADO CORPORATIVO
@@ -184,13 +251,13 @@ else:
                         st.info("**Medios Oficiales de Pago**")
                         img_qr = obtener_qr_recortado("qr_breb.jpg")
                         if img_qr is not None:
-                            st.image(img_qr, use_container_width=True)
+                            st.image(img_qr, width=210)
                         st.markdown("""
                         * **Llave Bre-B:** 1129571083
                         * **Titular:** CARLOS JAVIER CRUZ OLIVERA
                         * **Entidad:** Bancolombia / Bre-B
                         """)
-                        st.caption("Escanea el QR o transfiere a la llave desde cualquier banco o billetera y adjunta el comprobante.")
+                        st.caption("Escanea el QR o transfiere a la llave desde cualquier banco o billetera y adjunta el pantallazo al lado.")
                         
                     with col_form:
                         opciones_cuotas = {
@@ -227,6 +294,17 @@ else:
                                         "estado": "Pendiente",
                                         "sede_id": v.get('sede_id')
                                     }).execute()
+
+                                    # Notificación inmediata por correo electrónico
+                                    notificar_pago_por_correo(
+                                        cliente_nombre=cli['nombre'],
+                                        cliente_cedula=cli['cedula'],
+                                        producto=v['producto'],
+                                        cuota_num=cuota_obj['numero_cuota'],
+                                        monto=monto_rep,
+                                        metodo=metodo_sel,
+                                        url_comprobante=url_publica
+                                    )
                                     
                                     st.success("✅ ¡Comprobante enviado! Nuestro equipo validará el ingreso y actualizará tu saldo en breve.")
                                     st.rerun()
