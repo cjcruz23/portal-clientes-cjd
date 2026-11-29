@@ -121,7 +121,6 @@ def notificar_pago_por_correo(cliente_nombre, cliente_cedula, producto, cuota_nu
             server.login(remitente, password)
             server.sendmail(remitente, destinatario, msg.as_string())
     except Exception:
-        # Si el envío de correo falla por red o credenciales, no interrumpe el registro del pago en Supabase
         pass
 
 # -------------------------------------------------------------------------
@@ -289,25 +288,27 @@ else:
                         monto_rep = st.number_input("Valor transferido ($):", min_value=1000, value=saldo_cuota, step=5000, key=f"mnt_{v['id']}_{cnt}")
                         archivo_soporte = st.file_uploader("Adjuntar comprobante (Imagen o PDF):", type=["png", "jpg", "jpeg", "pdf"], key=f"file_{v['id']}_{cnt}")
                         
-                        if archivo_soporte is not None:
-                            if archivo_soporte.size > 5 * 1024 * 1024:
+                        if st.button("📤 Enviar Comprobante de Pago", type="primary", key=f"btn_pay_{v['id']}_{cnt}", use_container_width=True):
+                            if archivo_soporte is None:
+                                st.warning("⚠️ Por favor adjunta la captura o archivo del comprobante antes de enviar.")
+                            elif archivo_soporte.size > 5 * 1024 * 1024:
                                 st.error("⚠️ El archivo supera el tamaño máximo permitido (5 MB). Por favor sube una captura más ligera.")
-                        else:
-                            with st.spinner("Subiendo soporte y notificando a cartera..."):
-                                nombre_original = getattr(archivo_soporte, "name", "") or "comprobante.jpg"
-                                tipo_mime = getattr(archivo_soporte, "type", None) or "image/jpeg"
-                                ext = os.path.splitext(nombre_original)[1].lower() or ".jpg"
-                                nombre_archivo = f"pago_v{v['id']}_c{cuota_obj['numero_cuota']}_{int(datetime.now().timestamp())}{ext}"
-                                supabase.storage.from_("comprobantes_clientes").upload(
-                                    path=nombre_archivo,
-                                    file=getattr(archivo_soporte, "getvalue", lambda: bytes(archivo_soporte))(),
-                                    file_options={"content-type": tipo_mime, "upsert": "true"}
-                                )
+                            else:
+                                with st.spinner("Subiendo soporte y notificando a cartera..."):
+                                    nombre_original = getattr(archivo_soporte, "name", "") or "comprobante.jpg"
+                                    tipo_mime = getattr(archivo_soporte, "type", None) or "image/jpeg"
+                                    ext = os.path.splitext(nombre_original)[1].lower() or ".jpg"
+                                    nombre_archivo = f"pago_v{v['id']}_c{cuota_obj['numero_cuota']}_{int(datetime.now().timestamp())}{ext}"
+                                    supabase.storage.from_("comprobantes_clientes").upload(
+                                        path=nombre_archivo,
+                                        file=archivo_soporte.getvalue(),
+                                        file_options={"content-type": tipo_mime, "upsert": "true"}
+                                    )
                                     
-                                res_url = supabase.storage.from_("comprobantes_clientes").get_public_url(nombre_archivo)
-                                url_publica = res_url if isinstance(res_url, str) else res_url.public_url
+                                    res_url = supabase.storage.from_("comprobantes_clientes").get_public_url(nombre_archivo)
+                                    url_publica = res_url if isinstance(res_url, str) else res_url.public_url
                                     
-                                supabase.table("pagos").insert({
+                                    supabase.table("pagos").insert({
                                         "venta_id": v['id'],
                                         "fecha_pago": datetime.now().strftime("%Y-%m-%d"),
                                         "monto": monto_rep,
@@ -318,7 +319,7 @@ else:
                                     }).execute()
 
                                     # Notificación inmediata por correo electrónico
-                                notificar_pago_por_correo(
+                                    notificar_pago_por_correo(
                                         cliente_nombre=cli['nombre'],
                                         cliente_cedula=cli['cedula'],
                                         producto=v['producto'],
@@ -328,11 +329,9 @@ else:
                                         url_comprobante=url_publica
                                     )
                                     
-                                st.session_state[reset_key] += 1
-                                st.session_state[msg_exito_key] = "✅ ¡Comprobante enviado! Nuestro equipo de cartera validará el ingreso y actualizará tu saldo en breve."
-                                st.rerun()
-                else:
-                                st.warning("⚠️ Por favor adjunta la captura o archivo del comprobante antes de enviar.")
+                                    st.session_state[reset_key] += 1
+                                    st.session_state[msg_exito_key] = "✅ ¡Comprobante enviado! Nuestro equipo de cartera validará el ingreso y actualizará tu saldo en breve."
+                                    st.rerun()
 
 st.divider()
 st.markdown("<p style='text-align: center; color: #94a3b8; font-size: 11px;'>Acceso CJ&D Suministros © 2026 | Plataforma Segura de Consulta</p>", unsafe_allow_html=True)
