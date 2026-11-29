@@ -294,12 +294,14 @@ else:
                                 st.error("⚠️ El archivo supera el tamaño máximo permitido (5 MB). Por favor sube una captura más ligera.")
                         else:
                             with st.spinner("Subiendo soporte y notificando a cartera..."):
-                                ext = os.path.splitext(archivo_soporte.name)[1].lower() or ".jpg"
+                                nombre_original = getattr(archivo_soporte, "name", "") or "comprobante.jpg"
+                                tipo_mime = getattr(archivo_soporte, "type", None) or "image/jpeg"
+                                ext = os.path.splitext(nombre_original)[1].lower() or ".jpg"
                                 nombre_archivo = f"pago_v{v['id']}_c{cuota_obj['numero_cuota']}_{int(datetime.now().timestamp())}{ext}"
                                 supabase.storage.from_("comprobantes_clientes").upload(
                                     path=nombre_archivo,
                                     file=archivo_soporte.getvalue(),
-                                    file_options={"content-type": archivo_soporte.type, "upsert": "true"}
+                                    file_options={"content-type": tipo_mime, "upsert": "true"}
                                 )
                                     
                                 res_url = supabase.storage.from_("comprobantes_clientes").get_public_url(nombre_archivo)
