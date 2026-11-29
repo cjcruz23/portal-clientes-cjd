@@ -28,7 +28,12 @@ st.markdown("""
 # -------------------------------------------------------------------------
 SUPABASE_URL = st.secrets["SUPABASE_URL"]
 SUPABASE_KEY = st.secrets["SUPABASE_KEY"]
-supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
+
+@st.cache_resource
+def init_supabase():
+    return create_client(SUPABASE_URL, SUPABASE_KEY)
+
+supabase = init_supabase()
 
 def f_moneda(valor):
     return f"$ {int(valor or 0):,.0f}".replace(",", ".")
@@ -284,20 +289,23 @@ else:
                         monto_rep = st.number_input("Valor transferido ($):", min_value=1000, value=saldo_cuota, step=5000, key=f"mnt_{v['id']}_{cnt}")
                         archivo_soporte = st.file_uploader("Adjuntar comprobante (Imagen o PDF):", type=["png", "jpg", "jpeg", "pdf"], key=f"file_{v['id']}_{cnt}")
                         
-                        if st.button("📤 Enviar Comprobante de Pago", type="primary", key=f"btn_pay_{v['id']}_{cnt}", use_container_width=True):
-                            if archivo_soporte is not None:
-                                with st.spinner("Subiendo soporte y notificando a cartera..."):
-                                    nombre_archivo = f"pago_v{v['id']}_c{cuota_obj['numero_cuota']}_{int(datetime.now().timestamp())}_{archivo_soporte.name}"
-                                    supabase.storage.from_("comprobantes_clientes").upload(
-                                        path=nombre_archivo,
-                                        file=archivo_soporte.getvalue(),
-                                        file_options={"content-type": archivo_soporte.type, "upsert": "true"}
-                                    )
+                        if archivo_soporte is not None:
+                            if archivo_soporte.size > 5 * 1024 * 1024:
+                                st.error("⚠️ El archivo supera el tamaño máximo permitido (5 MB). Por favor sube una captura más ligera.")
+                        else:
+                            with st.spinner("Subiendo soporte y notificando a cartera..."):
+                                ext = os.path.splitext(archivo_soporte.name)[1].lower() or ".jpg"
+                                nombre_archivo = f"pago_v{v['id']}_c{cuota_obj['numero_cuota']}_{int(datetime.now().timestamp())}{ext}"
+                                supabase.storage.from_("comprobantes_clientes").upload(
+                                    path=nombre_archivo,
+                                    file=archivo_soporte.getvalue(),
+                                    file_options={"content-type": archivo_soporte.type, "upsert": "true"}
+                                )
                                     
-                                    res_url = supabase.storage.from_("comprobantes_clientes").get_public_url(nombre_archivo)
-                                    url_publica = res_url if isinstance(res_url, str) else res_url.public_url
+                                res_url = supabase.storage.from_("comprobantes_clientes").get_public_url(nombre_archivo)
+                                url_publica = res_url if isinstance(res_url, str) else res_url.public_url
                                     
-                                    supabase.table("pagos").insert({
+                                supabase.table("pagos").insert({
                                         "venta_id": v['id'],
                                         "fecha_pago": datetime.now().strftime("%Y-%m-%d"),
                                         "monto": monto_rep,
@@ -308,7 +316,7 @@ else:
                                     }).execute()
 
                                     # Notificación inmediata por correo electrónico
-                                    notificar_pago_por_correo(
+                                notificar_pago_por_correo(
                                         cliente_nombre=cli['nombre'],
                                         cliente_cedula=cli['cedula'],
                                         producto=v['producto'],
@@ -318,10 +326,10 @@ else:
                                         url_comprobante=url_publica
                                     )
                                     
-                                    st.session_state[reset_key] += 1
-                                    st.session_state[msg_exito_key] = "✅ ¡Comprobante enviado! Nuestro equipo de cartera validará el ingreso y actualizará tu saldo en breve."
-                                    st.rerun()
-                            else:
+                                st.session_state[reset_key] += 1
+                                st.session_state[msg_exito_key] = "✅ ¡Comprobante enviado! Nuestro equipo de cartera validará el ingreso y actualizará tu saldo en breve."
+                                st.rerun()
+                else:
                                 st.warning("⚠️ Por favor adjunta la captura o archivo del comprobante antes de enviar.")
 
 st.divider()
