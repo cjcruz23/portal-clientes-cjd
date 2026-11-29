@@ -218,6 +218,12 @@ else:
             estado_etiqueta = "✅ PAZ Y SALVO" if saldo_pendiente <= 0 else f"💳 Saldo Pendiente: {f_moneda(saldo_pendiente)}"
             
             with st.expander(f"**{v['producto']}** | {estado_etiqueta}", expanded=(len(res_ventas.data) == 1)):
+                # Confirmación persistente de envío exitoso tras limpiar el formulario
+                msg_exito_key = f"pago_enviado_ok_{v['id']}"
+                if st.session_state.get(msg_exito_key):
+                    st.success(st.session_state[msg_exito_key])
+                    del st.session_state[msg_exito_key]
+
                 m1, m2, m3 = st.columns(3)
                 m1.metric("Valor Total", f_moneda(total_venta))
                 m2.metric("Total Abonado", f_moneda(cuota_inicial + pagado_cuotas))
@@ -245,6 +251,12 @@ else:
                     st.divider()
                     st.markdown("#### 📲 Realizar Pago / Reportar Transferencia")
                     
+                    # Controlador de reinicio de campos del formulario
+                    reset_key = f"reset_cnt_{v['id']}"
+                    if reset_key not in st.session_state:
+                        st.session_state[reset_key] = 0
+                    cnt = st.session_state[reset_key]
+                    
                     col_qr, col_form = st.columns([1, 1.3])
                     
                     with col_qr:
@@ -264,15 +276,15 @@ else:
                             f"Cuota #{c['numero_cuota']} - Vence {c['fecha_vencimiento']} ({f_moneda(int(c.get('monto') or 0) - int(c.get('pagado') or 0))})": c 
                             for c in cuotas_pendientes
                         }
-                        cuota_sel_label = st.selectbox("Cuota a cancelar:", list(opciones_cuotas.keys()), key=f"sel_c_{v['id']}")
+                        cuota_sel_label = st.selectbox("Cuota a cancelar:", list(opciones_cuotas.keys()), key=f"sel_c_{v['id']}_{cnt}")
                         cuota_obj = opciones_cuotas[cuota_sel_label]
                         saldo_cuota = max(1000, int(cuota_obj.get('monto') or 0) - int(cuota_obj.get('pagado') or 0))
                         
-                        metodo_sel = st.selectbox("Medio utilizado:", ["Llave Bre-B", "QR Bancolombia", "Nequi", "Daviplata", "Transferencia Bancaria"], key=f"met_{v['id']}")
-                        monto_rep = st.number_input("Valor transferido ($):", min_value=1000, value=saldo_cuota, step=5000, key=f"mnt_{v['id']}")
-                        archivo_soporte = st.file_uploader("Adjuntar comprobante (Imagen o PDF):", type=["png", "jpg", "jpeg", "pdf"], key=f"file_{v['id']}")
+                        metodo_sel = st.selectbox("Medio utilizado:", ["Llave Bre-B", "QR Bancolombia", "Nequi", "Daviplata", "Transferencia Bancaria"], key=f"met_{v['id']}_{cnt}")
+                        monto_rep = st.number_input("Valor transferido ($):", min_value=1000, value=saldo_cuota, step=5000, key=f"mnt_{v['id']}_{cnt}")
+                        archivo_soporte = st.file_uploader("Adjuntar comprobante (Imagen o PDF):", type=["png", "jpg", "jpeg", "pdf"], key=f"file_{v['id']}_{cnt}")
                         
-                        if st.button("📤 Enviar Comprobante de Pago", type="primary", key=f"btn_pay_{v['id']}", use_container_width=True):
+                        if st.button("📤 Enviar Comprobante de Pago", type="primary", key=f"btn_pay_{v['id']}_{cnt}", use_container_width=True):
                             if archivo_soporte is not None:
                                 with st.spinner("Subiendo soporte y notificando a cartera..."):
                                     nombre_archivo = f"pago_v{v['id']}_c{cuota_obj['numero_cuota']}_{int(datetime.now().timestamp())}_{archivo_soporte.name}"
@@ -306,7 +318,8 @@ else:
                                         url_comprobante=url_publica
                                     )
                                     
-                                    st.success("✅ ¡Comprobante enviado! Nuestro equipo validará el ingreso y actualizará tu saldo en breve.")
+                                    st.session_state[reset_key] += 1
+                                    st.session_state[msg_exito_key] = "✅ ¡Comprobante enviado! Nuestro equipo de cartera validará el ingreso y actualizará tu saldo en breve."
                                     st.rerun()
                             else:
                                 st.warning("⚠️ Por favor adjunta la captura o archivo del comprobante antes de enviar.")
