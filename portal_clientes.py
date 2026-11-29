@@ -300,7 +300,7 @@ else:
                                 nombre_archivo = f"pago_v{v['id']}_c{cuota_obj['numero_cuota']}_{int(datetime.now().timestamp())}{ext}"
                                 supabase.storage.from_("comprobantes_clientes").upload(
                                     path=nombre_archivo,
-                                    file=archivo_soporte.getvalue(),
+                                    file=getattr(archivo_soporte, "getvalue", lambda: bytes(archivo_soporte))(),
                                     file_options={"content-type": tipo_mime, "upsert": "true"}
                                 )
                                     
